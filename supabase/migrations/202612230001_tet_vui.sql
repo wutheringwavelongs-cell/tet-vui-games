@@ -55,3 +55,5 @@ revoke all on public.game_profiles from anon, authenticated;
 revoke all on public.game_state from anon, authenticated;
 grant all on public.game_profiles to service_role;
 grant all on public.game_state to service_role;
+
+notify pgrst, 'reload schema';
