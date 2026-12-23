@@ -69,6 +69,8 @@ https://wutheringwavelongs-cell.github.io/tet-vui-games/
 
 Đăng ký được thực hiện qua Edge Function để tránh giới hạn gửi email/đăng ký của luồng signup thông thường. Giới hạn bảo vệ đăng nhập của Supabase vẫn được áp dụng.
 
+Để cài bảng dữ liệu mà không cần chạy SQL thủ công, mở **Actions → Set up Supabase database → Run workflow**. Workflow sử dụng `SUPABASE_ACCESS_TOKEN` đã lưu trong GitHub Secrets để áp dụng migration tạo `game_profiles` và `game_state`.
+
 #### Triển khai Edge Function từ GitHub trên điện thoại
 
 1. Trong Supabase, mở **Account → Access Tokens** và tạo personal access token.
