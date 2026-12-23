@@ -12,6 +12,20 @@ create table if not exists public.game_profiles (
 create unique index if not exists game_profiles_username_lower_idx
   on public.game_profiles (lower(username));
 
+insert into public.game_profiles (user_id, username)
+select users.id, btrim(users.raw_user_meta_data ->> 'username')
+from auth.users as users
+where users.raw_user_meta_data ->> 'username' is not null
+  and length(btrim(users.raw_user_meta_data ->> 'username')) between 3 and 24
+  and btrim(users.raw_user_meta_data ->> 'username') ~ '^[[:alnum:]_-]+$'
+  and not exists (
+    select 1
+    from public.game_profiles as profile
+    where profile.user_id = users.id
+       or lower(profile.username) = lower(btrim(users.raw_user_meta_data ->> 'username'))
+  )
+on conflict (user_id) do nothing;
+
 create or replace function public.create_game_profile()
 returns trigger
 language plpgsql

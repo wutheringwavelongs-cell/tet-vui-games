@@ -36,5 +36,5 @@ jobs:
             --url "https://api.supabase.com/v1/projects/uafvjxlkpzcgqneqtdcy/database/query" \
             --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             --header "Content-Type: application/json" \
-            --data '{"query":"select to_regclass('\''public.game_profiles'\'')::text as game_profiles, to_regclass('\''public.game_state'\'')::text as game_state"}')
-          echo "$result" | jq -e '.[0].game_profiles == "game_profiles" and .[0].game_state == "game_state"'
+            --data '{"query":"select to_regclass('\''public.game_profiles'\'')::text as game_profiles, to_regclass('\''public.game_state'\'')::text as game_state, (select count(*) from auth.users u left join public.game_profiles p on p.user_id = u.id where p.user_id is null and u.raw_user_meta_data ->> '\''username'\'' is not null) as orphaned_profiles"}')
+          echo "$result" | jq -e '.[0].game_profiles == "game_profiles" and .[0].game_state == "game_state" and .[0].orphaned_profiles == 0'
