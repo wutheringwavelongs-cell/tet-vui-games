@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.8.0
       - name: Deploy API function
         run: supabase functions deploy api --project-ref uafvjxlkpzcgqneqtdcy --yes
         env:
