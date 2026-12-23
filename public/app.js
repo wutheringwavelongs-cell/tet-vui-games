@@ -11,6 +11,8 @@
     refreshTimer: null,
     refreshErrorShown: false,
     selectedBet: "",
+    soundEnabled: localStorage.getItem("tet-vui-sound") === "on",
+    audioContext: null,
   };
   const faces = ["Bầu", "Cua", "Tôm", "Cá", "Gà", "Nai"];
   const icons = { "tien-len": "♠", "xi-dach": "21", "bau-cua": "⚄", "lo-to": "90", "ma-soi": "☾" };
@@ -48,6 +50,36 @@
     element.textContent = message;
     $("#toast-root").append(element);
     window.setTimeout(() => element.remove(), 3100);
+  }
+  function cardImageUrl(card) {
+    const rank = card.slice(0, -1) === "10" ? "0" : card.slice(0, -1);
+    const suit = { "♠": "S", "♥": "H", "♦": "D", "♣": "C" }[card.slice(-1)];
+    return `https://deckofcardsapi.com/static/img/${rank}${suit}.png`;
+  }
+  function playSound(kind = "tap") {
+    if (!app.soundEnabled) return;
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      app.audioContext ||= new AudioContext();
+      if (app.audioContext.state === "suspended") app.audioContext.resume();
+      const oscillator = app.audioContext.createOscillator();
+      const gain = app.audioContext.createGain();
+      const now = app.audioContext.currentTime;
+      const tones = { tap: [660, 880], card: [520, 720], win: [523, 659, 784] }[kind] || [660];
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(tones[0], now);
+      tones.slice(1).forEach((tone, index) => oscillator.frequency.setValueAtTime(tone, now + (index + 1) * 0.055));
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.045, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      oscillator.connect(gain);
+      gain.connect(app.audioContext.destination);
+      oscillator.start(now);
+      oscillator.stop(now + 0.23);
+    } catch (error) {
+      console.warn("Không thể phát hiệu ứng âm thanh.", error);
+    }
   }
   function getSupabaseSession() {
     return {
@@ -160,6 +192,10 @@
     $("#header-avatar").innerHTML = app.user?.avatar ? `<img src="${escapeHtml(app.user.avatar)}" alt="">` : escapeHtml(initials(app.user?.username));
     $("#admin-open").classList.toggle("hidden", app.user?.role !== "admin");
     $(".coin-pill").classList.toggle("hidden", ["game", "room"].includes(app.page));
+    const soundButton = $("#sound-toggle");
+    soundButton.setAttribute("aria-pressed", String(app.soundEnabled));
+    soundButton.setAttribute("aria-label", app.soundEnabled ? "Tắt âm thanh" : "Bật âm thanh");
+    soundButton.innerHTML = `<span class="sound-icon" aria-hidden="true">${app.soundEnabled ? "♫" : "♪"}</span><span>${app.soundEnabled ? "Âm thanh bật" : "Âm thanh tắt"}</span>`;
   }
   async function refresh() {
     const [me, roomData] = await Promise.all([api("/api/me"), api("/api/rooms")]);
@@ -210,8 +246,8 @@
   function renderGameArt(item) {
     const artClass = { red: "art-red", green: "art-green", gold: "art-gold", pink: "art-pink", purple: "art-purple" }[item.theme];
     const scenes = {
-      cards: '<div class="mini-card">A<span>♥</span></div><div class="mini-card card-two">9<span>♠</span></div>',
-      blackjack: '<div class="mini-card">K<span>♣</span></div><div class="mini-card card-two">A<span>♥</span></div>',
+      cards: `<img class="mini-card-photo photo-one" src="${cardImageUrl("A♥")}" alt="Át cơ" loading="lazy"><img class="mini-card-photo photo-two" src="${cardImageUrl("9♠")}" alt="Chín bích" loading="lazy">`,
+      blackjack: `<img class="mini-card-photo photo-one" src="${cardImageUrl("K♣")}" alt="Già tép" loading="lazy"><img class="mini-card-photo photo-two" src="${cardImageUrl("A♥")}" alt="Át cơ" loading="lazy">`,
       baucua: '<div class="dice">⚄</div><div class="dice dice-two">⚅</div>',
       loto: '<div class="loto-ball">24</div><div class="loto-ball ball-two">68</div>',
       werewolf: '<div class="wolf-moon"></div><div class="wolf-silhouette">♟</div>',
@@ -266,7 +302,7 @@
       const me = currentRoom.players.find((player) => player.id === app.user.id);
       const hand = me?.hand;
       contents = (currentRoom.gameId === "tien-len" && hand ? hand : hand || center.cards || []).slice(0, currentRoom.gameId === "tien-len" ? 13 : 8).map((card) => {
-        const cardMarkup = `<span class="playing-card ${/[♠♣]/.test(card) ? "black" : ""}">${escapeHtml(card.slice(0, -1))}<small>${escapeHtml(card.slice(-1))}</small></span>`;
+        const cardMarkup = `<span class="playing-card card-photo ${/[♠♣]/.test(card) ? "black" : ""}"><img src="${cardImageUrl(card)}" alt="${escapeHtml(card)}" loading="lazy"><span class="card-fallback" aria-hidden="true">${escapeHtml(card.slice(0, -1))}<small>${escapeHtml(card.slice(-1))}</small></span></span>`;
         return currentRoom.gameId === "tien-len" && currentRoom.currentTurn === app.user.id && currentRoom.status === "playing" ? `<button class="hand-card" data-play-card="${escapeHtml(card)}" aria-label="Đánh lá ${escapeHtml(card)}">${cardMarkup}</button>` : cardMarkup;
       }).join("");
     } else if (center.type === "baucua") {
@@ -407,6 +443,14 @@
   document.addEventListener("click", async (event) => {
     const target = event.target.closest("button");
     if (!target) return;
+    if (target.id === "sound-toggle") {
+      app.soundEnabled = !app.soundEnabled;
+      localStorage.setItem("tet-vui-sound", app.soundEnabled ? "on" : "off");
+      updateHeader();
+      if (app.soundEnabled) playSound("win");
+      return;
+    }
+    playSound(target.hasAttribute("data-play-card") ? "card" : "tap");
     try {
       if (target.dataset.authTab) {
         app.authMode = target.dataset.authTab;
@@ -448,6 +492,10 @@
       }
     } catch (error) { toast(error.message, "error"); }
   });
+  document.addEventListener("error", (event) => {
+    if (!(event.target instanceof HTMLImageElement) || !event.target.closest(".card-photo, .game-art")) return;
+    event.target.classList.add("image-unavailable");
+  }, true);
   document.addEventListener("submit", async (event) => {
     if (event.target.id === "auth-form") {
       event.preventDefault();

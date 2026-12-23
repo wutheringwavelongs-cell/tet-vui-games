@@ -7,6 +7,8 @@
     <meta name="description" content="Sảnh game ngày Tết, vui cùng bạn bè với Tiến lên, Xì dách, Bầu cua, Lô tô và Ma sói.">
     <title>Tết Vui — Sảnh trò chơi</title>
     <link rel="icon" href="data:,">
+    <link rel="preconnect" href="https://deckofcardsapi.com">
+    <link rel="dns-prefetch" href="https://deckofcardsapi.com">
     <link rel="stylesheet" href="./style.css">
   </head>
   <body>
@@ -22,8 +24,8 @@
             <p class="scene-lead">Rủ hội bạn thân, chọn trò yêu thích và giữ lấy những khoảnh khắc vui hết cỡ.</p>
             <div class="scene-table">
               <div class="table-glow"></div>
-              <div class="scene-card card-a">A<span>♥</span></div>
-              <div class="scene-card card-b">9<span>♠</span></div>
+              <img class="scene-card-image card-a" src="https://deckofcardsapi.com/static/img/AH.png" alt="Lá Át cơ" fetchpriority="high">
+              <img class="scene-card-image card-b" src="https://deckofcardsapi.com/static/img/9S.png" alt="Lá Chín bích" fetchpriority="high">
               <div class="scene-coin coin-a">₫</div>
               <div class="scene-coin coin-b">✿</div>
               <div class="scene-caption">MỞ BÀN · GỌI BẠN</div>
@@ -63,7 +65,7 @@
         <header class="topbar">
           <a class="brand" href="#" data-nav="lobby" aria-label="Tết Vui, về sảnh"><span class="brand-mark">T</span><span>TẾT VUI<small>HỘI XUÂN</small></span></a>
           <nav class="main-nav" aria-label="Điều hướng"><button class="nav-link active" data-nav="lobby">Sảnh trò chơi</button></nav>
-          <div class="account-tools"><div class="coin-pill"><span class="coin-dot">₫</span><strong id="header-coins">0</strong><small>xu</small></div><button id="profile-open" class="profile-button" aria-label="Mở hồ sơ"><span id="header-avatar" class="avatar avatar-small">T</span><span id="header-name">Khách</span><span class="chevron">⌄</span></button><button id="admin-open" class="admin-link hidden">Quản trị</button><button id="logout-button" class="logout-button" title="Đăng xuất" aria-label="Đăng xuất">↗</button></div>
+          <div class="account-tools"><button id="sound-toggle" class="sound-toggle" type="button" aria-label="Bật âm thanh" aria-pressed="false"><span class="sound-icon" aria-hidden="true">♪</span><span>Âm thanh tắt</span></button><div class="coin-pill"><span class="coin-dot">₫</span><strong id="header-coins">0</strong><small>xu</small></div><button id="profile-open" class="profile-button" aria-label="Mở hồ sơ"><span id="header-avatar" class="avatar avatar-small">T</span><span id="header-name">Khách</span><span class="chevron">⌄</span></button><button id="admin-open" class="admin-link hidden">Quản trị</button><button id="logout-button" class="logout-button" title="Đăng xuất" aria-label="Đăng xuất">↗</button></div>
         </header>
         <main id="page-content" class="page-content"></main>
         <footer class="site-footer"><span>TẾT VUI <i>·</i> HỘI XUÂN</span><span>Chơi vui, kết nối bạn bè <i>·</i> Xu ảo, niềm vui thật</span></footer>

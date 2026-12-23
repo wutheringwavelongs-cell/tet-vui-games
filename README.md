@@ -2,6 +2,8 @@
 
 Sảnh trò chơi ngày Tết, giao diện tiếng Việt, gồm Tiến lên, Xì dách, Bầu cua, Lô tô và Ma sói. Tài khoản, hồ sơ và phòng chơi được lưu trên máy chủ; các phòng đồng bộ tự động giữa người chơi.
 
+Giao diện dùng Web Audio để phát hiệu ứng âm thanh sau khi người chơi bật nút âm thanh. Hình lá bài thật được tải từ Deck of Cards API (`deckofcardsapi.com`), vì vậy hình bài cần kết nối internet; các nét trang trí còn lại được vẽ trực tiếp bằng CSS.
+
 ## Chạy ứng dụng
 
 Cần Node.js 20 trở lên, không cần cài thêm gói:
