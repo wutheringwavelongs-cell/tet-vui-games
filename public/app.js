@@ -101,7 +101,7 @@
     if (path === "/api/register") {
       if (!/^[\p{L}\p{N}_-]{3,24}$/u.test(body.username || "")) throw new Error("Tên tài khoản cần 3–24 ký tự, chỉ gồm chữ, số, _ hoặc -.");
       if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) throw new Error("Mật khẩu cần từ 8 đến 128 ký tự.");
-      if (body.password !== body.confirmPassword) throw new Error("Mật khẩu nhập lại chưa khớp.");
+      if (body.password !== body.confirmPassword) throw new Error("Mật khẩu nhập lại chưa khớp. Bật “Hiện mật khẩu để kiểm tra” rồi nhập lại cho giống hệt.");
       const created = await invoke("");
       if (!created.response.ok) throw new Error(created.data.error || "Không thể tạo tài khoản.");
       let login;
@@ -418,7 +418,12 @@
         const confirm = $(".confirm-field");
         confirm.classList.toggle("hidden", app.authMode !== "register");
         confirm.querySelector("input").required = app.authMode === "register";
-        $("#auth-form").elements.password.autocomplete = app.authMode === "register" ? "new-password" : "current-password";
+        const form = $("#auth-form");
+        form.elements.password.value = "";
+        form.elements.confirmPassword.value = "";
+        form.elements.password.autocomplete = app.authMode === "register" ? "new-password" : "current-password";
+        form.querySelectorAll('input[type="password"], input[type="text"][name="password"], input[type="text"][name="confirmPassword"]').forEach((input) => { input.type = "password"; });
+        form.querySelector("[data-show-password]").checked = false;
         $("#auth-submit").innerHTML = app.authMode === "register" ? "Tạo tài khoản <span>→</span>" : "Vào sảnh <span>→</span>";
         $("#auth-error").textContent = "";
       } else if (target.dataset.nav === "lobby") {
@@ -465,6 +470,12 @@
       event.preventDefault();
       try { await createRoom(event.target); } catch (error) { toast(error.message, "error"); }
     }
+  });
+  document.addEventListener("change", (event) => {
+    if (!event.target.matches("[data-show-password]")) return;
+    $("#auth-form").querySelectorAll('input[name="password"], input[name="confirmPassword"]').forEach((input) => {
+      input.type = event.target.checked ? "text" : "password";
+    });
   });
   initialize().catch((error) => {
     $("#auth-error").textContent = error.message;

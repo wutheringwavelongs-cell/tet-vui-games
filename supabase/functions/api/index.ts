@@ -489,7 +489,7 @@ Deno.serve(async (request) => {
       const username = cleanText(body.username, 24);
       if (!/^[\p{L}\p{N}_-]{3,24}$/u.test(username)) fail("Tên tài khoản cần 3–24 ký tự, chỉ gồm chữ, số, _ hoặc -.");
       if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) fail("Mật khẩu cần từ 8 đến 128 ký tự.");
-      if (body.password !== body.confirmPassword) fail("Mật khẩu nhập lại chưa khớp.");
+      if (body.password !== body.confirmPassword) fail("Mật khẩu nhập lại chưa khớp. Hãy kiểm tra để cả hai ô giống hệt nhau.");
       const email = await usernameEmail(username);
       const created = await fetch(`${projectUrl}/auth/v1/admin/users`, {
         method: "POST",
