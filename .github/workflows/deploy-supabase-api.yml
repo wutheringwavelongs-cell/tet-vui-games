@@ -20,6 +20,6 @@ jobs:
         with:
           version: latest
       - name: Deploy API function
-        run: supabase functions deploy api --project-ref uafvjxlkpzcgqneqtdcy
+        run: supabase functions deploy api --project-ref uafvjxlkpzcgqneqtdcy --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
