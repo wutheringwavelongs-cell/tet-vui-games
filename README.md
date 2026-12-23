@@ -35,3 +35,40 @@ Mỗi phòng được đồng bộ qua máy chủ; người chơi có thể mở
 ## Lưu ý triển khai
 
 Máy chủ mẫu dùng HTTP và lưu JSON cục bộ. Khi đưa lên internet, hãy đặt sau HTTPS/reverse proxy, cấu hình `NODE_ENV=production`, sao lưu dữ liệu và bảo vệ thông tin bootstrap quản trị.
+
+## Public web bằng GitHub Pages + Supabase
+
+Frontend được publish từ thư mục `public` bằng GitHub Actions. Địa chỉ dự kiến:
+
+```text
+https://wutheringwavelongs-cell.github.io/tet-vui-games/
+```
+
+### Cấu hình Supabase
+
+1. Trong **Authentication → Providers → Email**, tắt xác nhận email. Trò chơi đăng nhập bằng tên tài khoản, nên dùng địa chỉ email nội bộ không nhận thư.
+2. Mở **SQL Editor** trong Supabase, chạy toàn bộ nội dung `supabase/migrations/202612230001_tet_vui.sql`.
+3. Deploy Edge Function từ thư mục repository:
+
+   ```sh
+   supabase login
+   supabase link --project-ref uafvjxlkpzcgqneqtdcy
+   supabase functions deploy api
+   ```
+
+4. Trong **Edge Functions → Secrets**, đảm bảo `SUPABASE_SERVICE_ROLE_KEY` được cấu hình và đặt `PAGES_ORIGIN` thành `https://wutheringwavelongs-cell.github.io`. Chỉ Edge Function được giữ service-role key; không đưa key đó vào `public/config.js` hoặc GitHub.
+5. Tạo tài khoản đầu tiên trên website. Để cấp quyền quản trị, chạy trong SQL Editor:
+
+   ```sql
+   update public.game_profiles
+   set role = 'admin'
+   where username = 'TEN_TAI_KHOAN_QUAN_TRI';
+   ```
+
+`public/config.js` chứa Project URL và publishable key; đây là cấu hình công khai dùng trong trình duyệt, không phải service-role key.
+
+### Bật GitHub Pages
+
+Trong repository, mở **Settings → Pages**, chọn **GitHub Actions** làm Build and deployment source. Workflow `.github/workflows/deploy-pages.yml` sẽ deploy thư mục `public` khi có thay đổi trên nhánh `main`. Với GitHub Free, repository thường cần đặt ở chế độ Public để website Pages truy cập công khai.
+
+Sau khi deploy thành công, mở URL Pages ở trên và chia sẻ với người chơi. Tài khoản, xu và phòng được lưu trong Supabase; máy chủ JSON cục bộ chỉ dùng cho chạy thử bằng `npm start`.

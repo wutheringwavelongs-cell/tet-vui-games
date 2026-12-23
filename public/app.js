@@ -14,6 +14,20 @@
   };
   const faces = ["Bầu", "Cua", "Tôm", "Cá", "Gà", "Nai"];
   const icons = { "tien-len": "♠", "xi-dach": "21", "bau-cua": "⚄", "lo-to": "90", "ma-soi": "☾" };
+  const supabaseConfig = window.APP_CONFIG || {};
+  const supabaseUrl = (supabaseConfig.supabaseUrl || "").replace(/\/rest\/v1\/?$/, "").replace(/\/+$/, "");
+  const supabaseKey = supabaseConfig.supabasePublishableKey || "";
+  const isLocalNodeServer = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  const supabaseEnabled = Boolean(supabaseUrl && supabaseKey && !isLocalNodeServer);
+  const staticGames = [
+    { id: "tien-len", name: "Tiến lên", subtitle: "Miền Nam", min: 2, max: 4, image: "cards", theme: "red" },
+    { id: "xi-dach", name: "Xì dách", subtitle: "21 điểm", min: 2, max: 7, image: "blackjack", theme: "green" },
+    { id: "bau-cua", name: "Bầu cua", subtitle: "Lắc xúc xắc", min: 2, max: 12, image: "baucua", theme: "gold" },
+    { id: "lo-to", name: "Lô tô", subtitle: "Rút số vui", min: 2, max: 20, image: "loto", theme: "pink" },
+    { id: "ma-soi", name: "Ma sói", subtitle: "Đêm làng bí ẩn", min: 6, max: 16, image: "werewolf", theme: "purple" },
+  ];
+  const accessTokenKey = "tet-vui-access-token";
+  const refreshTokenKey = "tet-vui-refresh-token";
 
   function escapeHtml(value = "") {
     return String(value).replace(/[&<>"']/g, (character) => ({
@@ -35,7 +49,96 @@
     $("#toast-root").append(element);
     window.setTimeout(() => element.remove(), 3100);
   }
+  function getSupabaseSession() {
+    return {
+      accessToken: sessionStorage.getItem(accessTokenKey) || "",
+      refreshToken: sessionStorage.getItem(refreshTokenKey) || "",
+    };
+  }
+  function saveSupabaseSession(session) {
+    if (session?.access_token) sessionStorage.setItem(accessTokenKey, session.access_token);
+    if (session?.refresh_token) sessionStorage.setItem(refreshTokenKey, session.refresh_token);
+  }
+  function clearSupabaseSession() {
+    sessionStorage.removeItem(accessTokenKey);
+    sessionStorage.removeItem(refreshTokenKey);
+  }
+  async function supabaseAuth(path, body, accessToken = "") {
+    const response = await fetch(`${supabaseUrl}/auth/v1/${path}`, {
+      method: "POST",
+      headers: { apikey: supabaseKey, "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    const data = text ? JSON.parse(text) : {};
+    if (!response.ok) throw new Error(data.msg || data.message || data.error_description || data.error || "Không thể đăng nhập Supabase.");
+    return data;
+  }
+  async function usernameEmail(username) {
+    const normalized = username.trim().toLocaleLowerCase("vi");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
+    const localPart = Array.from(new Uint8Array(digest).slice(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `u-${localPart}@players.tet-vui.invalid`;
+  }
+  async function supabaseApi(path, options = {}) {
+    const method = options.method || "GET";
+    const body = options.body ? JSON.parse(options.body) : {};
+    if (path === "/api/games") return { games: staticGames };
+    if (path === "/api/register") {
+      if (!/^[\p{L}\p{N}_-]{3,24}$/u.test(body.username || "")) throw new Error("Tên tài khoản cần 3–24 ký tự, chỉ gồm chữ, số, _ hoặc -.");
+      if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) throw new Error("Mật khẩu cần từ 8 đến 128 ký tự.");
+      if (body.password !== body.confirmPassword) throw new Error("Mật khẩu nhập lại chưa khớp.");
+      const signup = await supabaseAuth("signup", { email: await usernameEmail(body.username), password: body.password, data: { username: body.username } });
+      if (!signup.access_token) throw new Error("Hãy tắt xác nhận email trong Supabase Auth để dùng tài khoản chỉ có tên và mật khẩu.");
+      saveSupabaseSession(signup);
+      const result = await supabaseApi("/api/me");
+      return { user: result.user };
+    }
+    if (path === "/api/login") {
+      const login = await supabaseAuth("token?grant_type=password", { email: await usernameEmail(body.username || ""), password: body.password || "" });
+      saveSupabaseSession(login);
+      const result = await supabaseApi("/api/me");
+      return { user: result.user };
+    }
+    if (path === "/api/logout") {
+      const session = getSupabaseSession();
+      try {
+        if (session.accessToken) await supabaseAuth("logout", {}, session.accessToken);
+      } finally { clearSupabaseSession(); }
+      return { ok: true };
+    }
+    if (path === "/api/me" && !getSupabaseSession().accessToken) return { user: null };
+    const invoke = async (token) => {
+      const response = await fetch(`${supabaseUrl}/functions/v1/api?path=${encodeURIComponent(path)}`, {
+        method,
+        headers: {
+          apikey: supabaseKey,
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+        ...(options.body ? { body: options.body } : {}),
+      });
+      const data = response.status === 204 ? {} : await response.json();
+      return { response, data };
+    };
+    let session = getSupabaseSession();
+    let result = await invoke(session.accessToken);
+    if (result.response.status === 401 && session.refreshToken) {
+      const refreshed = await supabaseAuth("token?grant_type=refresh_token", { refresh_token: session.refreshToken });
+      saveSupabaseSession(refreshed);
+      session = getSupabaseSession();
+      result = await invoke(session.accessToken);
+    }
+    if (result.response.status === 401 && path === "/api/me") {
+      clearSupabaseSession();
+      return { user: null };
+    }
+    if (!result.response.ok) throw new Error(result.data.error || "Không thể hoàn tất thao tác.");
+    return result.data;
+  }
   async function api(path, options = {}) {
+    if (supabaseEnabled) return supabaseApi(path, options);
     const response = await fetch(path, {
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -81,12 +184,12 @@
       await refresh();
       app.refreshTimer = window.setInterval(poll, 2200);
     }
-    function poll() {
-      refresh().catch(() => {
-        if (!app.refreshErrorShown) toast("Mất kết nối máy chủ. Đang thử kết nối lại…", "error");
-        app.refreshErrorShown = true;
-      });
-    }
+  }
+  function poll() {
+    refresh().catch(() => {
+      if (!app.refreshErrorShown) toast("Mất kết nối máy chủ. Đang thử kết nối lại…", "error");
+      app.refreshErrorShown = true;
+    });
   }
   function render() {
     if (!app.user) return;
