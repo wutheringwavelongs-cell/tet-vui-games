@@ -26,3 +26,15 @@ jobs:
             --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             --header "Content-Type: application/json" \
             --data-binary @-
+      - name: Verify game tables
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          result=$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url "https://api.supabase.com/v1/projects/uafvjxlkpzcgqneqtdcy/database/query" \
+            --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"query":"select to_regclass('\''public.game_profiles'\'')::text as game_profiles, to_regclass('\''public.game_state'\'')::text as game_state"}')
+          echo "$result" | jq -e '.[0].game_profiles == "game_profiles" and .[0].game_state == "game_state"'
