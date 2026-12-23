@@ -61,6 +61,10 @@ button { cursor: pointer; }
 .auth-form input::placeholder,.field-input::placeholder { color:#b9b3af; }
 .auth-form .auth-show-password { display:flex;align-items:center;gap:8px;margin-top:-8px;font-size:11px;font-weight:500;color:#726964; }
 .auth-form .auth-show-password input { width:16px;height:16px;margin:0;padding:0;accent-color:#8b232a; }
+.password-match { min-height:16px;margin:-8px 0 0;font-size:11px;line-height:1.5;color:#8e8581; }
+.password-match.matched { color:#3f7a52; }
+.password-match.not-matched { color:#ad2c33; }
+.button:disabled { cursor:not-allowed;opacity:.55;transform:none;box-shadow:none; }
 .button { display:inline-flex;align-items:center;justify-content:center;gap:11px;border:0;border-radius:9px;padding:12px 17px;font-size:12px;font-weight:700;transition:transform .18s,box-shadow .18s,background .18s; }
 .button:hover { transform:translateY(-1px); }
 .button-primary { background:linear-gradient(135deg,#9b2b31,#7b1c25);color:#fff;box-shadow:0 8px 15px #8b202826; }

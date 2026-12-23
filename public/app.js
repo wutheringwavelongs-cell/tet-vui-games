@@ -419,12 +419,11 @@
         confirm.classList.toggle("hidden", app.authMode !== "register");
         confirm.querySelector("input").required = app.authMode === "register";
         const form = $("#auth-form");
-        form.elements.password.value = "";
-        form.elements.confirmPassword.value = "";
         form.elements.password.autocomplete = app.authMode === "register" ? "new-password" : "current-password";
         form.querySelectorAll('input[type="password"], input[type="text"][name="password"], input[type="text"][name="confirmPassword"]').forEach((input) => { input.type = "password"; });
         form.querySelector("[data-show-password]").checked = false;
         $("#auth-submit").innerHTML = app.authMode === "register" ? "Tạo tài khoản <span>→</span>" : "Vào sảnh <span>→</span>";
+        updatePasswordMatch();
         $("#auth-error").textContent = "";
       } else if (target.dataset.nav === "lobby") {
         app.page = "lobby"; app.roomId = null; render();
@@ -455,6 +454,11 @@
       const form = event.target;
       const body = Object.fromEntries(new FormData(form));
       const path = app.authMode === "register" ? "/api/register" : "/api/login";
+      if (app.authMode === "register" && body.password !== body.confirmPassword) {
+        updatePasswordMatch();
+        $("#auth-error").textContent = "Hai mật khẩu chưa khớp. Hãy nhập lại cho giống hệt.";
+        return;
+      }
       try {
         const result = await api(path, { method: "POST", body: JSON.stringify(body) });
         app.user = result.user;
@@ -476,6 +480,25 @@
     $("#auth-form").querySelectorAll('input[name="password"], input[name="confirmPassword"]').forEach((input) => {
       input.type = event.target.checked ? "text" : "password";
     });
+  });
+  function updatePasswordMatch() {
+    if (app.authMode !== "register") {
+      $("#password-match").textContent = "";
+      $("#password-match").className = "password-match";
+      $("#auth-submit").disabled = false;
+      return;
+    }
+    const form = $("#auth-form");
+    const password = form.elements.password.value;
+    const confirmation = form.elements.confirmPassword.value;
+    const match = Boolean(password && confirmation && password === confirmation);
+    const message = !confirmation ? "Nhập lại mật khẩu để xác nhận." : match ? "Hai mật khẩu khớp." : "Hai mật khẩu chưa khớp.";
+    $("#password-match").textContent = message;
+    $("#password-match").className = `password-match ${match ? "matched" : "not-matched"}`;
+    $("#auth-submit").disabled = !match;
+  }
+  document.addEventListener("input", (event) => {
+    if (event.target.matches('#auth-form input[name="password"], #auth-form input[name="confirmPassword"]')) updatePasswordMatch();
   });
   initialize().catch((error) => {
     $("#auth-error").textContent = error.message;
