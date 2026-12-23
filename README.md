@@ -69,6 +69,12 @@ https://wutheringwavelongs-cell.github.io/tet-vui-games/
 
 Đăng ký được thực hiện qua Edge Function để tránh giới hạn gửi email/đăng ký của luồng signup thông thường. Giới hạn bảo vệ đăng nhập của Supabase vẫn được áp dụng.
 
+#### Triển khai Edge Function từ GitHub trên điện thoại
+
+1. Trong Supabase, mở **Account → Access Tokens** và tạo personal access token.
+2. Trong GitHub repository, mở **Settings → Secrets and variables → Actions → New repository secret**. Đặt tên `SUPABASE_ACCESS_TOKEN`, dán token vào giá trị rồi lưu. Không gửi token qua chat.
+3. Mở **Actions → Deploy Supabase API → Run workflow**. Những lần sửa tiếp theo trong `supabase/functions/api/` sẽ tự chạy workflow này.
+
 ### Bật GitHub Pages
 
 Trong repository, mở **Settings → Pages**, chọn **GitHub Actions** làm Build and deployment source. Workflow `.github/workflows/deploy-pages.yml` sẽ deploy thư mục `public` khi có thay đổi trên nhánh `main`. Với GitHub Free, repository thường cần đặt ở chế độ Public để website Pages truy cập công khai.
