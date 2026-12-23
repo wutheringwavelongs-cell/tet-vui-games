@@ -56,7 +56,7 @@ https://wutheringwavelongs-cell.github.io/tet-vui-games/
    supabase functions deploy api
    ```
 
-4. Trong **Edge Functions → Secrets**, đảm bảo `SUPABASE_SERVICE_ROLE_KEY` được cấu hình và đặt `PAGES_ORIGIN` thành `https://wutheringwavelongs-cell.github.io`. Chỉ Edge Function được giữ service-role key; không đưa key đó vào `public/config.js` hoặc GitHub.
+4. Trong **Edge Functions → Secrets**, đặt `SUPABASE_SERVICE_ROLE_KEY` bằng **legacy `service_role` JWT key** trong Supabase API settings (không dùng publishable key), và đặt `PAGES_ORIGIN` thành `https://wutheringwavelongs-cell.github.io`. Chỉ Edge Function được giữ service-role key; không đưa key đó vào `public/config.js`, chat hoặc GitHub.
 5. Tạo tài khoản đầu tiên trên website. Để cấp quyền quản trị, chạy trong SQL Editor:
 
    ```sql
