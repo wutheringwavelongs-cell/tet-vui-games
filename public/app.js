@@ -84,13 +84,33 @@
     const method = options.method || "GET";
     const body = options.body ? JSON.parse(options.body) : {};
     if (path === "/api/games") return { games: staticGames };
+    const invoke = async (token) => {
+      const response = await fetch(`${supabaseUrl}/functions/v1/api?path=${encodeURIComponent(path)}`, {
+        method,
+        headers: {
+          apikey: supabaseKey,
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+        ...(options.body ? { body: options.body } : {}),
+      });
+      const data = response.status === 204 ? {} : await response.json();
+      return { response, data };
+    };
     if (path === "/api/register") {
       if (!/^[\p{L}\p{N}_-]{3,24}$/u.test(body.username || "")) throw new Error("Tên tài khoản cần 3–24 ký tự, chỉ gồm chữ, số, _ hoặc -.");
       if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) throw new Error("Mật khẩu cần từ 8 đến 128 ký tự.");
       if (body.password !== body.confirmPassword) throw new Error("Mật khẩu nhập lại chưa khớp.");
-      const signup = await supabaseAuth("signup", { email: await usernameEmail(body.username), password: body.password, data: { username: body.username } });
-      if (!signup.access_token) throw new Error("Hãy tắt xác nhận email trong Supabase Auth để dùng tài khoản chỉ có tên và mật khẩu.");
-      saveSupabaseSession(signup);
+      const created = await invoke("");
+      if (!created.response.ok) throw new Error(created.data.error || "Không thể tạo tài khoản.");
+      let login;
+      try {
+        login = await supabaseAuth("token?grant_type=password", { email: await usernameEmail(body.username), password: body.password });
+      } catch {
+        throw new Error("Tài khoản đã được tạo. Hãy chuyển sang Đăng nhập và thử lại sau ít phút.");
+      }
+      saveSupabaseSession(login);
       const result = await supabaseApi("/api/me");
       return { user: result.user };
     }
@@ -108,20 +128,6 @@
       return { ok: true };
     }
     if (path === "/api/me" && !getSupabaseSession().accessToken) return { user: null };
-    const invoke = async (token) => {
-      const response = await fetch(`${supabaseUrl}/functions/v1/api?path=${encodeURIComponent(path)}`, {
-        method,
-        headers: {
-          apikey: supabaseKey,
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(options.headers || {}),
-        },
-        ...(options.body ? { body: options.body } : {}),
-      });
-      const data = response.status === 204 ? {} : await response.json();
-      return { response, data };
-    };
     let session = getSupabaseSession();
     let result = await invoke(session.accessToken);
     if (result.response.status === 401 && session.refreshToken) {

@@ -46,7 +46,7 @@ https://wutheringwavelongs-cell.github.io/tet-vui-games/
 
 ### Cấu hình Supabase
 
-1. Trong **Authentication → Providers → Email**, tắt xác nhận email. Trò chơi đăng nhập bằng tên tài khoản, nên dùng địa chỉ email nội bộ không nhận thư.
+1. Trong **Authentication → Providers → Email**, bật Email provider. Tài khoản mới được tạo bởi Edge Function với email nội bộ đã xác nhận; người chơi không cần email thật.
 2. Mở **SQL Editor** trong Supabase, chạy toàn bộ nội dung `supabase/migrations/202612230001_tet_vui.sql`.
 3. Deploy Edge Function từ thư mục repository:
 
@@ -66,6 +66,8 @@ https://wutheringwavelongs-cell.github.io/tet-vui-games/
    ```
 
 `public/config.js` chứa Project URL và publishable key; đây là cấu hình công khai dùng trong trình duyệt, không phải service-role key.
+
+Đăng ký được thực hiện qua Edge Function để tránh giới hạn gửi email/đăng ký của luồng signup thông thường. Giới hạn bảo vệ đăng nhập của Supabase vẫn được áp dụng.
 
 ### Bật GitHub Pages
 
