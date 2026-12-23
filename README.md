@@ -4,6 +4,8 @@ Sảnh trò chơi ngày Tết, giao diện tiếng Việt, gồm Tiến lên, X�
 
 Giao diện dùng Web Audio để phát hiệu ứng âm thanh sau khi người chơi bật nút âm thanh. Hình lá bài thật được tải từ Deck of Cards API (`deckofcardsapi.com`), vì vậy hình bài cần kết nối internet; các nét trang trí còn lại được vẽ trực tiếp bằng CSS.
 
+Trong phòng chơi có thể mở bàn ở chế độ toàn màn hình. Khi chuyển ứng dụng/tab nền, người chơi được giữ ghế trong tối đa 1 phút; quay lại sớm sẽ tiếp tục, còn quá 1 phút thì phiên tự đăng xuất và người chơi rời phòng. Chủ phòng được chuyển cho người còn lại; phòng tự xóa khi không còn người chơi.
+
 ## Chạy ứng dụng
 
 Cần Node.js 20 trở lên, không cần cài thêm gói:

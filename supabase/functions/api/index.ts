@@ -2,6 +2,7 @@ const projectUrl = Deno.env.get("SUPABASE_URL") || "";
 const publishableKey = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || Deno.env.get("SUPABASE_ANON_KEY") || "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const pagesOrigin = Deno.env.get("PAGES_ORIGIN") || "https://wutheringwavelongs-cell.github.io";
+const roomAwayGraceMs = 60_000;
 const games = [
   { id: "tien-len", name: "Tiến lên", subtitle: "Miền Nam", min: 2, max: 4, image: "cards", theme: "red" },
   { id: "xi-dach", name: "Xì dách", subtitle: "21 điểm", min: 2, max: 7, image: "blackjack", theme: "green" },
@@ -40,6 +41,32 @@ function cleanText(value: unknown, maxLength: number): string {
 
 function publicUser(user: Record<string, unknown>) {
   return { id: user.user_id, username: user.username, coins: user.coins, avatar: user.avatar || "", role: user.role };
+}
+
+function removeRoomPlayer(room: Record<string, any>, userId: string): boolean {
+  const previousCount = room.players.length;
+  room.players = room.players.filter((player: Record<string, any>) => player.userId !== userId);
+  if (room.players.length === previousCount) return false;
+  if (room.players.length === 0) return true;
+  if (room.hostId === userId) {
+    room.hostId = room.players[0].userId;
+    room.currentTurn = room.hostId;
+  }
+  return false;
+}
+
+function pruneAwayPlayers(store: Record<string, any>, now = Date.now()): boolean {
+  let changed = false;
+  store.rooms = store.rooms.filter((room: Record<string, any>) => {
+    for (const player of [...room.players]) {
+      if (Number.isFinite(player.awaySince) && now - player.awaySince >= roomAwayGraceMs) {
+        removeRoomPlayer(room, player.userId);
+        changed = true;
+      }
+    }
+    return room.players.length > 0;
+  });
+  return changed;
 }
 
 function randomInt(max: number): number {
@@ -341,10 +368,24 @@ function roomAction(room: Record<string, any>, user: Record<string, any>, body: 
 }
 
 async function handleApi(path: string, method: string, body: Record<string, any>, user: Record<string, any>, authUser: Record<string, any>, profiles: Record<string, any>[], store: Record<string, any>) {
-  const changed = { value: false };
+  const changed = { value: pruneAwayPlayers(store) };
   const result = (status: number, data: unknown, afterCommit?: () => Promise<void>) => ({ status, data, changed: changed.value, afterCommit });
   const admin = () => { if (user.role !== "admin") fail("Bạn không có quyền quản trị.", 403); };
 
+  if (method === "POST" && path === "/api/presence") {
+    for (const room of store.rooms) {
+      const player = room.players.find((entry: Record<string, any>) => entry.userId === user.user_id);
+      if (!player) continue;
+      if (body.active === false && !Number.isFinite(player.awaySince)) {
+        player.awaySince = Date.now();
+        changed.value = true;
+      } else if (body.active === true && Number.isFinite(player.awaySince)) {
+        delete player.awaySince;
+        changed.value = true;
+      }
+    }
+    return result(200, { ok: true });
+  }
   if (method === "GET" && path === "/api/me") return result(200, { user: publicUser(user) });
   if (method === "PATCH" && path === "/api/profile") {
     if (typeof body.avatar !== "string" || (body.avatar && !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(body.avatar))) fail("Ảnh đại diện không hợp lệ.");
@@ -376,7 +417,13 @@ async function handleApi(path: string, method: string, body: Record<string, any>
     const room = store.rooms.find((entry: Record<string, any>) => entry.id === join[1]);
     if (!room) fail("Không tìm thấy phòng.", 404);
     const existing = room.players.find((entry: Record<string, any>) => entry.userId === user.user_id);
-    if (existing) return result(200, { room: safeRoom(room, user.user_id, profiles) });
+    if (existing) {
+      if (Number.isFinite(existing.awaySince)) {
+        delete existing.awaySince;
+        changed.value = true;
+      }
+      return result(200, { room: safeRoom(room, user.user_id, profiles) });
+    }
     if (room.status === "playing" && !["xi-dach", "lo-to"].includes(room.gameId)) fail("Ván đã bắt đầu, phòng này không nhận thêm người.");
     if (room.players.length >= room.maxPlayers) fail("Phòng đã đủ người.");
     if (room.passwordHash && await hashText(cleanText(body.password, 32)) !== room.passwordHash) fail("Mật mã phòng chưa đúng.", 403);
@@ -397,11 +444,11 @@ async function handleApi(path: string, method: string, body: Record<string, any>
   const leave = path.match(/^\/api\/rooms\/([^/]+)\/leave$/);
   if (method === "POST" && leave) {
     const index = store.rooms.findIndex((entry: Record<string, any>) => entry.id === leave[1]);
-    if (index < 0) fail("Không tìm thấy phòng.", 404);
+    if (index < 0) return result(200, { ok: true });
     const room = store.rooms[index];
-    if (room.hostId === user.user_id) store.rooms.splice(index, 1);
-    else room.players = room.players.filter((entry: Record<string, any>) => entry.userId !== user.user_id);
-    changed.value = true;
+    const removed = removeRoomPlayer(room, user.user_id);
+    if (room.players.length === 0) store.rooms.splice(index, 1);
+    if (removed) changed.value = true;
     return result(200, { ok: true });
   }
   if (method === "GET" && path === "/api/admin/users") {

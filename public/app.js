@@ -6,13 +6,17 @@
     rooms: [],
     page: "lobby",
     gameId: null,
-    roomId: null,
+    roomId: sessionStorage.getItem("tet-vui-room-id") || null,
     authMode: "login",
     refreshTimer: null,
     refreshErrorShown: false,
     selectedBet: "",
     soundEnabled: localStorage.getItem("tet-vui-sound") === "on",
     audioContext: null,
+    hiddenAt: Number(sessionStorage.getItem("tet-vui-away-at")) || 0,
+    departureTimer: null,
+    expiringSession: false,
+    fullscreenFallback: false,
   };
   const faces = ["Bầu", "Cua", "Tôm", "Cá", "Gà", "Nai"];
   const icons = { "tien-len": "♠", "xi-dach": "21", "bau-cua": "⚄", "lo-to": "90", "ma-soi": "☾" };
@@ -126,6 +130,7 @@
           ...(options.headers || {}),
         },
         ...(options.body ? { body: options.body } : {}),
+        ...(options.keepalive ? { keepalive: true } : {}),
       });
       const data = response.status === 204 ? {} : await response.json();
       return { response, data };
@@ -201,6 +206,9 @@
     const [me, roomData] = await Promise.all([api("/api/me"), api("/api/rooms")]);
     if (!me.user) {
       app.user = null;
+      app.roomId = null;
+      sessionStorage.removeItem("tet-vui-room-id");
+      sessionStorage.removeItem("tet-vui-away-at");
       $("#main-screen").classList.add("hidden");
       $("#auth-screen").classList.remove("hidden");
       return;
@@ -212,6 +220,7 @@
     if (app.page === "room" && !room(app.roomId)) {
       app.page = "lobby";
       app.roomId = null;
+      sessionStorage.removeItem("tet-vui-room-id");
       toast("Phòng đã đóng.", "error");
     }
     render();
@@ -221,10 +230,20 @@
     app.user = me.user;
     app.games = games.games;
     if (app.user) {
+      if (app.roomId) app.page = "room";
       $("#auth-screen").classList.add("hidden");
       $("#main-screen").classList.remove("hidden");
+      if (app.hiddenAt && Date.now() - app.hiddenAt >= 60_000) {
+        await expireHiddenSession();
+        return;
+      }
       await refresh();
+      await sendPresence(true);
       app.refreshTimer = window.setInterval(poll, 2200);
+    } else {
+      app.roomId = null;
+      sessionStorage.removeItem("tet-vui-room-id");
+      sessionStorage.removeItem("tet-vui-away-at");
     }
   }
   function poll() {
@@ -238,6 +257,15 @@
     $("#auth-screen").classList.add("hidden");
     $("#main-screen").classList.remove("hidden");
     updateHeader();
+    if (app.page === "room" && document.fullscreenElement) {
+      const stage = $("#table-stage");
+      const template = document.createElement("template");
+      template.innerHTML = renderRoom();
+      const updatedStage = template.content.querySelector("#table-stage");
+      if (stage && updatedStage) stage.innerHTML = updatedStage.innerHTML;
+      updateFullscreenButton();
+      return;
+    }
     const content = $("#page-content");
     if (app.page === "game") content.innerHTML = renderGamePage();
     else if (app.page === "room") content.innerHTML = renderRoom();
@@ -349,8 +377,8 @@
       return `<div class="seat ${currentRoom.players.length > 8 ? "compact-seat" : ""}" style="left:${left}%;top:${top}%;transform:translate(-50%,-50%)">${avatar(player)}<div class="seat-info"><strong>${escapeHtml(player.username)}${player.id === app.user.id ? " (bạn)" : ""}</strong><small>${player.state === "waiting-next" ? '<span class="waiting-next">Chờ ván sau</span>' : `${currentRoom.gameId === "xi-dach" && currentRoom.status === "playing" ? `${player.score} điểm · ` : ""}${number(player.coins)} xu`}${player.role ? ` · ${escapeHtml(player.role)}` : ""}</small></div>${player.isHost ? `<span class="seat-host">${hostTitle}</span>` : ""}</div>`;
     }).join("");
     return `
-      <div class="page-title-row"><button class="back-button" data-back-game="${currentRoom.gameId}" aria-label="Quay lại">‹</button><div><h1>${escapeHtml(currentRoom.name)}</h1><p>${escapeHtml(currentGame?.name || "")} · ${currentRoom.players.length}/${currentRoom.maxPlayers} người</p></div><span class="subtle-badge">${currentRoom.status === "playing" ? "Đang chơi" : currentRoom.status === "finished" ? "Ván kết thúc" : "Đang chờ"}</span></div>
-      <div class="room-layout"><section class="table-stage">${seats}${renderCenter(currentRoom)}</section>
+      <div class="page-title-row"><button class="back-button" data-back-game="${currentRoom.gameId}" aria-label="Quay lại">‹</button><div><h1>${escapeHtml(currentRoom.name)}</h1><p>${escapeHtml(currentGame?.name || "")} · ${currentRoom.players.length}/${currentRoom.maxPlayers} người</p></div><span class="subtle-badge">${currentRoom.status === "playing" ? "Đang chơi" : currentRoom.status === "finished" ? "Ván kết thúc" : "Đang chờ"}</span><button class="button button-outline fullscreen-button" id="room-fullscreen" type="button" data-fullscreen aria-pressed="false">Toàn màn hình</button></div>
+      <div class="room-layout"><section class="table-stage" id="table-stage"><div class="table-fullscreen-exit"><button class="button button-outline button-small" type="button" data-fullscreen>Thu nhỏ</button></div>${seats}${renderCenter(currentRoom)}</section>
         <aside class="room-sidebar">
           <section class="side-card"><h3>Người chơi</h3><p class="card-caption">${currentRoom.players.length} / ${currentRoom.maxPlayers} chỗ ngồi</p><div class="player-list">${currentRoom.players.map((player) => `<div class="player-line">${avatar(player)}<div><strong>${escapeHtml(player.username)}${player.isHost ? ` · ${currentRoom.gameId === "ma-soi" ? "Quản trò" : "Nhà cái"}` : ""}</strong><small>${player.state === "waiting-next" ? "Chờ ván sau" : player.state === "playing" ? "Đang ở bàn" : escapeHtml(player.state)}</small></div><span class="player-coins">${number(player.coins)} xu</span></div>`).join("")}</div>${currentRoom.status === "waiting" ? `<p class="field-hint">Cần ${currentRoom.minPlayers} người để bắt đầu ván.</p>` : ""}</section>
           <section class="side-card"><h3>Thông tin bàn</h3><div class="player-list"><div class="player-line"><div><strong>Chủ phòng</strong><small>${escapeHtml(currentRoom.hostName)}</small></div></div><div class="player-line"><div><strong>Luật bàn</strong><small>${currentRoom.minPlayers}–${currentRoom.maxPlayers} người</small></div></div><div class="player-line"><div><strong>Ván hiện tại</strong><small>${currentRoom.round || "Chưa bắt đầu"}</small></div></div></div><div class="room-actions">${currentRoom.isHost && currentRoom.status === "finished" ? '<button class="button button-outline button-small" data-room-action="next">Mở ván mới</button>' : ""}<button class="button button-danger button-small" data-leave-room="1">Rời phòng</button></div></section>
@@ -361,6 +389,7 @@
     const values = Object.fromEntries(new FormData(form));
     const result = await api("/api/rooms", { method: "POST", body: JSON.stringify({ ...values, maxPlayers: Number(values.maxPlayers), gameId: form.dataset.createRoom }) });
     app.roomId = result.room.id;
+    sessionStorage.setItem("tet-vui-room-id", app.roomId);
     app.page = "room";
     app.selectedBet = "";
     await refresh();
@@ -371,6 +400,7 @@
     if (entry?.private && password === null) return;
     const result = await api(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify({ password }) });
     app.roomId = result.room.id;
+    sessionStorage.setItem("tet-vui-room-id", app.roomId);
     app.page = "room";
     app.selectedBet = "";
     await refresh();
@@ -380,6 +410,98 @@
     const result = await api(`/api/rooms/${encodeURIComponent(app.roomId)}/action`, { method: "POST", body: JSON.stringify({ action, ...extra }) });
     app.rooms = app.rooms.map((entry) => entry.id === result.room.id ? result.room : entry);
     render();
+  }
+  async function toggleRoomFullscreen() {
+    const stage = $("#table-stage");
+    if (!stage) return;
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (app.fullscreenFallback) {
+      app.fullscreenFallback = false;
+      document.body.classList.remove("room-fullscreen");
+      updateFullscreenButton();
+      return;
+    }
+    if (stage.requestFullscreen) {
+      try {
+        await stage.requestFullscreen();
+        return;
+      } catch (error) {
+        console.warn("Native fullscreen unavailable; using the expanded table view.", error);
+      }
+    }
+    app.fullscreenFallback = true;
+    document.body.classList.add("room-fullscreen");
+    updateFullscreenButton();
+  }
+  function updateFullscreenButton() {
+    const expanded = Boolean(document.fullscreenElement) || app.fullscreenFallback;
+    document.querySelectorAll("[data-fullscreen]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(expanded));
+      if (button.id === "room-fullscreen") button.textContent = expanded ? "Thu nhỏ bàn" : "Toàn màn hình";
+    });
+  }
+  async function sendPresence(active, keepalive = false) {
+    if (!app.user) return;
+    await api("/api/presence", {
+      method: "POST",
+      body: JSON.stringify({ active }),
+      keepalive,
+    });
+  }
+  async function expireHiddenSession() {
+    if (!app.user || app.expiringSession || !app.hiddenAt || Date.now() - app.hiddenAt < 60_000) return;
+    app.expiringSession = true;
+    window.clearInterval(app.refreshTimer);
+    try {
+      if (app.roomId) await api(`/api/rooms/${encodeURIComponent(app.roomId)}/leave`, { method: "POST", keepalive: true });
+    } catch (error) {
+      console.warn("Unable to leave the room before the idle session expires.", error);
+    }
+    try {
+      await api("/api/logout", { method: "POST", keepalive: true });
+    } catch (error) {
+      console.warn("Unable to end the idle session on the server.", error);
+    }
+    app.user = null;
+    app.roomId = null;
+    app.page = "lobby";
+    app.hiddenAt = 0;
+    app.expiringSession = false;
+    sessionStorage.removeItem("tet-vui-room-id");
+    sessionStorage.removeItem("tet-vui-away-at");
+    $("#main-screen").classList.add("hidden");
+    $("#auth-screen").classList.remove("hidden");
+    toast("Bạn đã được đăng xuất vì rời ứng dụng hơn 1 phút.");
+  }
+  function handleVisibilityChange() {
+    if (!app.user) return;
+    if (document.hidden) {
+      if (app.hiddenAt) return;
+      app.hiddenAt = Date.now();
+      sessionStorage.setItem("tet-vui-away-at", String(app.hiddenAt));
+      window.clearInterval(app.refreshTimer);
+      sendPresence(false).catch((error) => console.warn("Unable to mark the player as away.", error));
+      app.departureTimer = window.setTimeout(() => { expireHiddenSession(); }, 60_000);
+      return;
+    }
+    if (!app.hiddenAt) {
+      sendPresence(true).catch((error) => console.warn("Unable to restore player presence.", error));
+      return;
+    }
+    const awayFor = Date.now() - app.hiddenAt;
+    window.clearTimeout(app.departureTimer);
+    app.departureTimer = null;
+    if (awayFor >= 60_000) {
+      expireHiddenSession();
+      return;
+    }
+    app.hiddenAt = 0;
+    sessionStorage.removeItem("tet-vui-away-at");
+    sendPresence(true).catch((error) => console.warn("Unable to restore player presence.", error));
+    app.refreshTimer = window.setInterval(poll, 2200);
   }
   function showModal(content, wide = false) {
     $("#modal-root").innerHTML = `<div class="modal-backdrop"><section class="modal ${wide ? "modal-wide" : ""}" role="dialog" aria-modal="true">${content}</section></div>`;
@@ -450,6 +572,11 @@
       if (app.soundEnabled) playSound("win");
       return;
     }
+    if (target.hasAttribute("data-fullscreen")) {
+      playSound("tap");
+      toggleRoomFullscreen().catch((error) => toast(error.message || "Không thể mở toàn màn hình.", "error"));
+      return;
+    }
     playSound(target.hasAttribute("data-play-card") ? "card" : "tap");
     try {
       if (target.dataset.authTab) {
@@ -470,23 +597,35 @@
         updatePasswordMatch();
         $("#auth-error").textContent = "";
       } else if (target.dataset.nav === "lobby") {
+        if (app.roomId) await api(`/api/rooms/${encodeURIComponent(app.roomId)}/leave`, { method: "POST" });
+        sessionStorage.removeItem("tet-vui-room-id");
         app.page = "lobby"; app.roomId = null; render();
       } else if (target.dataset.openGame) {
         app.gameId = target.dataset.openGame; app.page = "game"; render();
       } else if (target.dataset.joinRoom) await joinRoom(target.dataset.joinRoom);
-      else if (target.dataset.backGame) { app.gameId = target.dataset.backGame; app.page = "game"; app.roomId = null; render(); }
+      else if (target.dataset.backGame) {
+        if (app.roomId) await api(`/api/rooms/${encodeURIComponent(app.roomId)}/leave`, { method: "POST" });
+        sessionStorage.removeItem("tet-vui-room-id");
+        app.gameId = target.dataset.backGame; app.page = "game"; app.roomId = null; render();
+      }
       else if (target.dataset.roomAction) await roomAction(target.dataset.roomAction);
       else if (target.dataset.playCard) await roomAction("play-card", { card: target.dataset.playCard });
       else if (target.dataset.bet) { app.selectedBet = target.dataset.bet; await roomAction("bet", { choice: app.selectedBet }); }
       else if (target.dataset.vote) await roomAction("vote", { target: target.dataset.vote });
       else if (target.dataset.leaveRoom) {
         await api(`/api/rooms/${encodeURIComponent(app.roomId)}/leave`, { method: "POST" });
+        sessionStorage.removeItem("tet-vui-room-id");
         app.page = "game"; app.roomId = null; await refresh();
       } else if (target.id === "profile-open" || target.dataset.openProfile) openProfile();
       else if (target.id === "admin-open" || target.dataset.openAdmin) await openAdmin();
       else if (target.id === "logout-button") {
+        if (app.roomId) await api(`/api/rooms/${encodeURIComponent(app.roomId)}/leave`, { method: "POST" });
         await api("/api/logout", { method: "POST" });
         window.clearInterval(app.refreshTimer);
+        window.clearTimeout(app.departureTimer);
+        sessionStorage.removeItem("tet-vui-room-id");
+        sessionStorage.removeItem("tet-vui-away-at");
+        app.hiddenAt = 0;
         app.user = null; app.page = "lobby";
         $("#main-screen").classList.add("hidden"); $("#auth-screen").classList.remove("hidden");
       }
@@ -528,6 +667,21 @@
     $("#auth-form").querySelectorAll('input[name="password"], input[name="confirmPassword"]').forEach((input) => {
       input.type = event.target.checked ? "text" : "password";
     });
+  });
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("pagehide", () => {
+    if (app.user && !app.hiddenAt) {
+      app.hiddenAt = Date.now();
+      sessionStorage.setItem("tet-vui-away-at", String(app.hiddenAt));
+      sendPresence(false, true).catch((error) => console.warn("Unable to preserve departure time.", error));
+    }
+  });
+  window.addEventListener("pageshow", handleVisibilityChange);
+  document.addEventListener("fullscreenchange", () => {
+    app.fullscreenFallback = false;
+    document.body.classList.remove("room-fullscreen");
+    updateFullscreenButton();
+    if (!document.fullscreenElement && app.user) render();
   });
   function updatePasswordMatch() {
     if (app.authMode !== "register") {

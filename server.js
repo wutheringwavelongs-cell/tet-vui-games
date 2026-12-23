@@ -7,6 +7,7 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "store.json");
 const PUBLIC_DIR = path.join(__dirname, "public");
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 7;
+const ROOM_AWAY_GRACE_MS = 60_000;
 const games = [
   { id: "tien-len", name: "Tiến lên", subtitle: "Miền Nam", min: 2, max: 4, image: "cards", theme: "red" },
   { id: "xi-dach", name: "Xì dách", subtitle: "21 điểm", min: 2, max: 7, image: "blackjack", theme: "green" },
@@ -59,6 +60,32 @@ function safeRoom(room, userId) {
     isHost: room.hostId === userId,
     currentPlayerState: room.players.find((player) => player.userId === userId)?.state,
   };
+}
+
+function removeRoomPlayer(room, userId) {
+  const previousCount = room.players.length;
+  room.players = room.players.filter((player) => player.userId !== userId);
+  if (room.players.length === previousCount) return false;
+  if (room.players.length === 0) return true;
+  if (room.hostId === userId) {
+    room.hostId = room.players[0].userId;
+    room.currentTurn = room.hostId;
+  }
+  return false;
+}
+
+function pruneAwayPlayers(now = Date.now()) {
+  let changed = false;
+  store.rooms = store.rooms.filter((room) => {
+    for (const player of [...room.players]) {
+      if (Number.isFinite(player.awaySince) && now - player.awaySince >= ROOM_AWAY_GRACE_MS) {
+        removeRoomPlayer(room, player.userId);
+        changed = true;
+      }
+    }
+    return room.players.length > 0;
+  });
+  return changed;
 }
 
 function persist() {
@@ -389,7 +416,27 @@ async function route(req, res) {
     await persist();
     return json(res, 200, { user: publicUser(user) });
   }
-  if (method === "GET" && pathname === "/api/rooms") return json(res, 200, { rooms: store.rooms.map((room) => safeRoom(room, user.id)) });
+  if (method === "GET" && pathname === "/api/rooms") {
+    if (pruneAwayPlayers()) await persist();
+    return json(res, 200, { rooms: store.rooms.map((room) => safeRoom(room, user.id)) });
+  }
+  if (method === "POST" && pathname === "/api/presence") {
+    const body = await readBody(req);
+    let changed = false;
+    for (const room of store.rooms) {
+      const player = room.players.find((entry) => entry.userId === user.id);
+      if (!player) continue;
+      if (body.active === false && !Number.isFinite(player.awaySince)) {
+        player.awaySince = Date.now();
+        changed = true;
+      } else if (body.active === true && Number.isFinite(player.awaySince)) {
+        delete player.awaySince;
+        changed = true;
+      }
+    }
+    if (changed) await persist();
+    return json(res, 200, { ok: true });
+  }
   if (method === "POST" && pathname === "/api/rooms") {
     const body = await readBody(req);
     const game = gameById.get(body.gameId);
@@ -415,7 +462,11 @@ async function route(req, res) {
     const room = store.rooms.find((item) => item.id === joinMatch[1]);
     if (!room) return json(res, 404, { error: "Không tìm thấy phòng." });
     const existing = room.players.find((item) => item.userId === user.id);
-    if (existing) return json(res, 200, { room: safeRoom(room, user.id) });
+    if (existing) {
+      delete existing.awaySince;
+      await persist();
+      return json(res, 200, { room: safeRoom(room, user.id) });
+    }
     if (room.status === "playing" && !["xi-dach", "lo-to"].includes(room.gameId)) return json(res, 400, { error: "Ván đã bắt đầu, phòng này không nhận thêm người." });
     if (room.players.length >= room.maxPlayers) return json(res, 400, { error: "Phòng đã đủ người." });
     if (room.password && body.password !== room.password) return json(res, 403, { error: "Mật mã phòng chưa đúng." });
@@ -437,10 +488,10 @@ async function route(req, res) {
   const leaveMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/leave$/);
   if (method === "POST" && leaveMatch) {
     const roomIndex = store.rooms.findIndex((item) => item.id === leaveMatch[1]);
-    if (roomIndex < 0) return json(res, 404, { error: "Không tìm thấy phòng." });
+    if (roomIndex < 0) return json(res, 200, { ok: true });
     const room = store.rooms[roomIndex];
-    if (room.hostId === user.id) store.rooms.splice(roomIndex, 1);
-    else room.players = room.players.filter((player) => player.userId !== user.id);
+    const roomEmpty = removeRoomPlayer(room, user.id);
+    if (roomEmpty) store.rooms.splice(roomIndex, 1);
     await persist();
     return json(res, 200, { ok: true });
   }
