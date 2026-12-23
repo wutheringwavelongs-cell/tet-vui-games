@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#791d24">
+    <meta name="description" content="Sảnh game ngày Tết, vui cùng bạn bè với Tiến lên, Xì dách, Bầu cua, Lô tô và Ma sói.">
+    <title>Tết Vui — Sảnh trò chơi</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <div id="app">
+      <section id="auth-screen" class="auth-screen">
+        <div class="auth-scene">
+          <div class="scene-topline"><span>TẾT VUI</span><span>HỘI XUÂN · 2026</span></div>
+          <div class="scene-ornament ornament-one">✳</div>
+          <div class="scene-ornament ornament-two">✳</div>
+          <div class="scene-copy">
+            <p class="eyebrow">MỘT CHÚT MAY MẮN · CẢ RỔ NIỀM VUI</p>
+            <h1>Gặp nhau<br>đầu xuân.</h1>
+            <p class="scene-lead">Rủ hội bạn thân, chọn trò yêu thích và giữ lấy những khoảnh khắc vui hết cỡ.</p>
+            <div class="scene-table">
+              <div class="table-glow"></div>
+              <div class="scene-card card-a">A<span>♥</span></div>
+              <div class="scene-card card-b">9<span>♠</span></div>
+              <div class="scene-coin coin-a">₫</div>
+              <div class="scene-coin coin-b">✿</div>
+              <div class="scene-caption">MỞ BÀN · GỌI BẠN</div>
+            </div>
+            <div class="scene-footer"><span>✦</span> Năm trò chơi · Một sảnh hội · Vô vàn tiếng cười</div>
+          </div>
+          <div class="scene-seal"><span>春</span><small>ĐẦU XUÂN</small></div>
+        </div>
+        <div class="auth-panel">
+          <div class="auth-mobile-brand">TẾT VUI <span>HỘI XUÂN · 2026</span></div>
+          <div class="auth-content">
+            <div class="auth-heading">
+              <p class="eyebrow">SẢNH HỘI ĐANG MỞ</p>
+              <h2>Vui xuân cùng nhau</h2>
+              <p>Đăng nhập để về sảnh, hoặc tạo tài khoản mới.</p>
+            </div>
+            <div class="auth-tabs" role="tablist" aria-label="Tài khoản">
+              <button class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true">Đăng nhập</button>
+              <button class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">Đăng ký</button>
+            </div>
+            <form id="auth-form" class="auth-form">
+              <label>Tên tài khoản<input name="username" autocomplete="username" placeholder="Ví dụ: banhchung_24" minlength="3" maxlength="24" required></label>
+              <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" placeholder="Ít nhất 8 ký tự" minlength="8" required></label>
+              <label class="confirm-field hidden">Nhập lại mật khẩu<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Nhập lại mật khẩu" minlength="8"></label>
+              <p id="auth-error" class="form-error" aria-live="polite"></p>
+              <button id="auth-submit" class="button button-primary button-wide" type="submit">Vào sảnh <span>→</span></button>
+            </form>
+            <p class="auth-footnote">Tài khoản mới nhận <strong>2.000 xu</strong> để bắt đầu cuộc vui.</p>
+            <div class="auth-policy">Chơi vui có chừng mực · Xu chỉ dùng trong trò chơi</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="main-screen" class="main-screen hidden">
+        <header class="topbar">
+          <a class="brand" href="#" data-nav="lobby" aria-label="Tết Vui, về sảnh"><span class="brand-mark">T</span><span>TẾT VUI<small>HỘI XUÂN</small></span></a>
+          <nav class="main-nav" aria-label="Điều hướng"><button class="nav-link active" data-nav="lobby">Sảnh trò chơi</button></nav>
+          <div class="account-tools"><div class="coin-pill"><span class="coin-dot">₫</span><strong id="header-coins">0</strong><small>xu</small></div><button id="profile-open" class="profile-button" aria-label="Mở hồ sơ"><span id="header-avatar" class="avatar avatar-small">T</span><span id="header-name">Khách</span><span class="chevron">⌄</span></button><button id="admin-open" class="admin-link hidden">Quản trị</button><button id="logout-button" class="logout-button" title="Đăng xuất" aria-label="Đăng xuất">↗</button></div>
+        </header>
+        <main id="page-content" class="page-content"></main>
+        <footer class="site-footer"><span>TẾT VUI <i>·</i> HỘI XUÂN</span><span>Chơi vui, kết nối bạn bè <i>·</i> Xu ảo, niềm vui thật</span></footer>
+      </section>
+      <div id="modal-root"></div>
+      <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>

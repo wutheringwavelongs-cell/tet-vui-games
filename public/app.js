@@ -1,0 +1,364 @@
+(() => {
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const app = {
+    user: null,
+    games: [],
+    rooms: [],
+    page: "lobby",
+    gameId: null,
+    roomId: null,
+    authMode: "login",
+    refreshTimer: null,
+    refreshErrorShown: false,
+    selectedBet: "",
+  };
+  const faces = ["Bầu", "Cua", "Tôm", "Cá", "Gà", "Nai"];
+  const icons = { "tien-len": "♠", "xi-dach": "21", "bau-cua": "⚄", "lo-to": "90", "ma-soi": "☾" };
+
+  function escapeHtml(value = "") {
+    return String(value).replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[character]);
+  }
+  function number(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
+  function game(gameId) { return app.games.find((item) => item.id === gameId); }
+  function room(roomId = app.roomId) { return app.rooms.find((item) => item.id === roomId); }
+  function initials(name = "?") { return Array.from(name.trim())[0]?.toLocaleUpperCase("vi") || "?"; }
+  function avatar(user, extraClass = "") {
+    const image = user?.avatar ? `<img src="${escapeHtml(user.avatar)}" alt="">` : escapeHtml(initials(user?.username));
+    return `<span class="avatar ${extraClass}">${image}</span>`;
+  }
+  function toast(message, type = "") {
+    const element = document.createElement("div");
+    element.className = `toast ${type}`;
+    element.textContent = message;
+    $("#toast-root").append(element);
+    window.setTimeout(() => element.remove(), 3100);
+  }
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+    const data = response.status === 204 ? {} : await response.json();
+    if (!response.ok) throw new Error(data.error || "Không thể hoàn tất thao tác.");
+    return data;
+  }
+  function updateHeader() {
+    $("#header-coins").textContent = number(app.user?.coins);
+    $("#header-name").textContent = app.user?.username || "";
+    $("#header-avatar").innerHTML = app.user?.avatar ? `<img src="${escapeHtml(app.user.avatar)}" alt="">` : escapeHtml(initials(app.user?.username));
+    $("#admin-open").classList.toggle("hidden", app.user?.role !== "admin");
+    $(".coin-pill").classList.toggle("hidden", ["game", "room"].includes(app.page));
+  }
+  async function refresh() {
+    const [me, roomData] = await Promise.all([api("/api/me"), api("/api/rooms")]);
+    if (!me.user) {
+      app.user = null;
+      $("#main-screen").classList.add("hidden");
+      $("#auth-screen").classList.remove("hidden");
+      return;
+    }
+    app.user = me.user;
+    app.rooms = roomData.rooms;
+    app.refreshErrorShown = false;
+    updateHeader();
+    if (app.page === "room" && !room(app.roomId)) {
+      app.page = "lobby";
+      app.roomId = null;
+      toast("Phòng đã đóng.", "error");
+    }
+    render();
+  }
+  async function initialize() {
+    const [me, games] = await Promise.all([api("/api/me"), api("/api/games")]);
+    app.user = me.user;
+    app.games = games.games;
+    if (app.user) {
+      $("#auth-screen").classList.add("hidden");
+      $("#main-screen").classList.remove("hidden");
+      await refresh();
+      app.refreshTimer = window.setInterval(poll, 2200);
+    }
+    function poll() {
+      refresh().catch(() => {
+        if (!app.refreshErrorShown) toast("Mất kết nối máy chủ. Đang thử kết nối lại…", "error");
+        app.refreshErrorShown = true;
+      });
+    }
+  }
+  function render() {
+    if (!app.user) return;
+    $("#auth-screen").classList.add("hidden");
+    $("#main-screen").classList.remove("hidden");
+    updateHeader();
+    const content = $("#page-content");
+    if (app.page === "game") content.innerHTML = renderGamePage();
+    else if (app.page === "room") content.innerHTML = renderRoom();
+    else content.innerHTML = renderLobby();
+  }
+  function renderGameArt(item) {
+    const artClass = { red: "art-red", green: "art-green", gold: "art-gold", pink: "art-pink", purple: "art-purple" }[item.theme];
+    const scenes = {
+      cards: '<div class="mini-card">A<span>♥</span></div><div class="mini-card card-two">9<span>♠</span></div>',
+      blackjack: '<div class="mini-card">K<span>♣</span></div><div class="mini-card card-two">A<span>♥</span></div>',
+      baucua: '<div class="dice">⚄</div><div class="dice dice-two">⚅</div>',
+      loto: '<div class="loto-ball">24</div><div class="loto-ball ball-two">68</div>',
+      werewolf: '<div class="wolf-moon"></div><div class="wolf-silhouette">♟</div>',
+    };
+    return `<div class="game-art ${artClass}">${scenes[item.image]}</div>`;
+  }
+  function renderLobby() {
+    const roomCounts = Object.fromEntries(app.games.map((item) => [item.id, app.rooms.filter((entry) => entry.gameId === item.id && entry.status === "waiting").length]));
+    return `
+      <section class="hero-banner">
+        <div class="hero-copy"><p class="hero-kicker">HỘI XUÂN ĐANG RỘN RÀNG</p><h1>Gom bạn bè, mở cuộc vui.</h1><p>Tiếng cười quanh bàn, những ván chơi thân tình. Chọn trò yêu thích và vào hội ngay thôi.</p></div>
+        <div class="hero-stat"><strong>${app.rooms.filter((entry) => entry.status === "playing").length}</strong><span>phòng đang<br>vào cuộc</span></div>
+      </section>
+      <section class="section-heading"><div><h2>Chọn trò, gặp hội</h2><p>Năm trò chơi quen mà vui, dành cho cả nhóm bạn.</p></div><span class="section-label">GÓC VUI NGÀY TẾT</span></section>
+      <section class="game-list">${app.games.map((item) => `
+        <article class="game-row">
+          ${renderGameArt(item)}
+          <div class="game-info"><div class="game-name"><span class="live-dot"></span>${escapeHtml(item.name)}</div><div class="game-subtitle">${escapeHtml(item.subtitle)}</div><div class="game-meta"><span>${item.min}–${item.max} người</span><span>${item.id === "ma-soi" ? "Suy luận" : "Vui cùng bạn"}</span></div></div>
+          <div class="game-actions"><span class="room-count"><strong>${roomCounts[item.id]}</strong> phòng chờ</span><button class="button button-primary game-open" data-open-game="${item.id}">Vào trò <span>→</span></button></div>
+        </article>`).join("")}</section>
+      <div class="quick-links"><button class="text-link" data-open-profile="1">Chỉnh sửa hồ sơ</button>${app.user.role === "admin" ? '<button class="text-link" data-open-admin="1">Quản lý tài khoản</button>' : ""}</div>`;
+  }
+  function renderGamePage() {
+    const currentGame = game(app.gameId);
+    if (!currentGame) return renderLobby();
+    const rooms = app.rooms.filter((item) => item.gameId === currentGame.id);
+    const waiting = rooms.filter((item) => item.status === "waiting");
+    const playing = rooms.filter((item) => item.status === "playing");
+    return `
+      <div class="page-title-row"><button class="back-button" data-nav="lobby" aria-label="Quay lại sảnh">‹</button><div><h1>${escapeHtml(currentGame.name)}</h1><p>${escapeHtml(currentGame.subtitle)} · ${currentGame.min}–${currentGame.max} người mỗi bàn</p></div><span class="subtle-badge">${rooms.length} phòng</span></div>
+      <div class="game-page-grid">
+        <section class="game-page-card"><h2>Phòng đang mở</h2><p class="card-caption">Chọn một bàn để vào chơi cùng mọi người.</p><div class="room-list">
+          ${rooms.length ? rooms.map((entry) => `
+            <article class="room-item"><span class="room-symbol">${icons[entry.gameId]}</span><div class="room-details"><strong>${escapeHtml(entry.name)}${entry.private ? " · Có mật mã" : ""}</strong><small>Chủ phòng ${escapeHtml(entry.hostName)} · ${entry.players.length}/${entry.maxPlayers} người · Ván ${entry.round || 1}</small></div><span class="room-state ${entry.status === "playing" ? "playing" : ""}">${entry.status === "playing" ? "Đang chơi" : "Đang chờ"}</span><button class="button button-outline button-small" data-join-room="${entry.id}">${entry.status === "playing" && !["xi-dach", "lo-to"].includes(entry.gameId) ? "Đang chơi" : "Vào phòng"}</button></article>`).join("") : '<div class="empty-state"><div class="empty-mark">◌</div><strong>Chưa có bàn nào đang mở</strong>Hãy tạo phòng đầu tiên và gọi bạn bè vào chơi.</div>'}
+        </div></section>
+        <aside class="side-card"><h3>Mở một bàn mới</h3><p class="card-caption">Tùy chỉnh nhanh trước khi mời bạn bè.</p>
+          <form data-create-room="${currentGame.id}">
+            <label class="field-label">Tên phòng<input class="field-input" name="name" maxlength="36" placeholder="Ví dụ: Hội bạn thân"></label>
+            <label class="field-label">Số chỗ chơi<select class="field-select" name="maxPlayers">${Array.from({ length: currentGame.max - currentGame.min + 1 }, (_, index) => currentGame.min + index).map((count) => `<option value="${count}" ${count === Math.min(currentGame.max, 4) ? "selected" : ""}>${count} người</option>`).join("")}</select></label>
+            <label class="field-label">Mật mã phòng <input class="field-input" name="password" maxlength="32" placeholder="Để trống nếu mở"></label>
+            <p class="field-hint">${currentGame.id === "xi-dach" || currentGame.id === "lo-to" ? "Có thể vào giữa ván và chờ lượt kế tiếp." : `Cần ít nhất ${currentGame.min} người để bắt đầu.`}</p>
+            <button class="button button-primary button-wide" type="submit">Tạo phòng <span>→</span></button>
+          </form>
+        </aside>
+      </div>
+      <section class="game-page-card" style="margin-top:14px"><h2>Đang diễn ra</h2><p class="card-caption">Phòng đã bắt đầu ván chơi.</p><div class="room-list">${playing.length ? playing.map((entry) => `<article class="room-item"><span class="room-symbol">${icons[entry.gameId]}</span><div class="room-details"><strong>${escapeHtml(entry.name)}</strong><small>${entry.players.length}/${entry.maxPlayers} người đang có mặt</small></div><span class="room-state playing">Đang chơi</span>${["xi-dach", "lo-to"].includes(entry.gameId) || entry.players.some((player) => player.id === app.user.id) ? `<button class="button button-outline button-small" data-join-room="${entry.id}">Vào phòng</button>` : ""}</article>`).join("") : '<div class="empty-state">Chưa có ván nào đang diễn ra.</div>'}</div></section>`;
+  }
+  function renderCenter(currentRoom) {
+    const center = currentRoom.center || {};
+    let contents = "";
+    if (center.type === "cards") {
+      const me = currentRoom.players.find((player) => player.id === app.user.id);
+      const hand = me?.hand;
+      contents = (currentRoom.gameId === "tien-len" && hand ? hand : hand || center.cards || []).slice(0, currentRoom.gameId === "tien-len" ? 13 : 8).map((card) => {
+        const cardMarkup = `<span class="playing-card ${/[♠♣]/.test(card) ? "black" : ""}">${escapeHtml(card.slice(0, -1))}<small>${escapeHtml(card.slice(-1))}</small></span>`;
+        return currentRoom.gameId === "tien-len" && currentRoom.currentTurn === app.user.id && currentRoom.status === "playing" ? `<button class="hand-card" data-play-card="${escapeHtml(card)}" aria-label="Đánh lá ${escapeHtml(card)}">${cardMarkup}</button>` : cardMarkup;
+      }).join("");
+    } else if (center.type === "baucua") {
+      contents = (center.results || []).map((face) => `<span class="result-chip">${escapeHtml(face)}</span>`).join("");
+    } else if (center.type === "loto") {
+      const drawn = center.drawn || [];
+      const ticket = currentRoom.players.find((player) => player.id === app.user.id)?.ticket || [];
+      contents = `${drawn.slice(-8).map((number) => `<span class="result-chip">${number}</span>`).join("")}${ticket.length ? `<div class="ticket-grid">${ticket.map((number) => `<span class="${drawn.includes(number) ? "drawn" : ""}">${number}</span>`).join("")}</div>` : ""}`;
+    } else if (center.type === "werewolf") {
+      contents = `<span class="result-chip">${escapeHtml(center.phase || "Đêm")}</span>`;
+    }
+    let controls = "";
+    const isHost = currentRoom.isHost;
+    if (currentRoom.status === "finished") {
+      controls = isHost ? '<button class="button button-light button-small" data-room-action="next">Ván tiếp theo</button>' : '<span class="table-message">Chờ chủ phòng mở ván tiếp theo</span>';
+    } else if (currentRoom.currentPlayerState === "waiting-next") {
+      controls = `<span class="table-message">Bạn sẽ vào chơi từ ván tiếp theo</span>`;
+    } else if (currentRoom.status === "waiting") {
+      controls = isHost ? `<button class="button button-primary button-small" data-room-action="start">Bắt đầu ván</button>` : `<span class="table-message">Đang chờ chủ phòng bắt đầu</span>`;
+    } else if (currentRoom.gameId === "xi-dach") {
+      controls = currentRoom.currentTurn === app.user.id ? '<button class="button button-light button-small" data-room-action="hit">Rút bài</button><button class="button button-outline button-small" data-room-action="stand">Dằn bài</button>' : '<span class="table-message">Đang chờ lượt người chơi</span>';
+    } else if (currentRoom.gameId === "bau-cua") {
+      controls = `${faces.map((face) => `<button class="choice-button ${app.selectedBet === face ? "selected" : ""}" data-bet="${face}">${face}</button>`).join("")}${isHost ? '<button class="button button-light button-small" data-room-action="roll">Lắc</button>' : ""}`;
+    } else if (currentRoom.gameId === "lo-to") {
+      const ticket = currentRoom.players.find((player) => player.id === app.user.id)?.ticket || [];
+      const hasLoto = ticket.length > 0 && ticket.every((number) => (currentRoom.center.drawn || []).includes(number));
+      controls = `${hasLoto ? '<button class="button button-light button-small" data-room-action="claim">Báo lô tô</button>' : ""}${isHost ? '<button class="button button-light button-small" data-room-action="draw">Gọi số</button>' : '<span class="table-message">Chờ chủ phòng gọi số</span>'}`;
+    } else if (currentRoom.gameId === "ma-soi") {
+      controls = currentRoom.currentPlayerState !== "playing" ? '<span class="table-message">Bạn đã bị loại khỏi ván</span>' : currentRoom.players.find((player) => player.id === app.user.id)?.hasVoted ? '<span class="table-message">Đã nhận phiếu của bạn, chờ mọi người</span>' : currentRoom.players.filter((player) => player.id !== app.user.id && player.state === "playing").map((player) => `<button class="choice-button" data-vote="${player.id}">${escapeHtml(player.username)}</button>`).join("");
+    } else if (currentRoom.gameId === "tien-len") {
+      controls = currentRoom.status === "finished" && isHost ? '<button class="button button-light button-small" data-room-action="next">Ván tiếp</button>' : currentRoom.currentTurn === app.user.id ? '<button class="button button-outline button-small" data-room-action="pass">Bỏ lượt</button>' : '<span class="table-message">Đang chờ lượt người chơi</span>';
+    }
+    return `<div class="table-center"><div class="table-round">${currentRoom.status === "playing" ? `VÁN ${currentRoom.round}` : "BÀN ĐANG CHỜ"}</div><h2>${escapeHtml(game(currentRoom.gameId)?.name || "Bàn chơi")}</h2><p class="table-message">${escapeHtml(center.message || currentRoom.notice || "")}</p><div class="center-content">${contents}</div><div class="game-controls">${controls}</div></div>`;
+  }
+  function renderRoom() {
+    const currentRoom = room();
+    if (!currentRoom) return renderLobby();
+    const currentGame = game(currentRoom.gameId);
+    const hostTitle = currentRoom.gameId === "ma-soi" ? "QUẢN TRÒ" : "NHÀ CÁI";
+    const seats = currentRoom.players.map((player, index) => {
+      const angle = -Math.PI / 2 + (index * Math.PI * 2) / currentRoom.players.length;
+      const left = 50 + 41 * Math.cos(angle);
+      const top = 50 + 40 * Math.sin(angle);
+      return `<div class="seat ${currentRoom.players.length > 8 ? "compact-seat" : ""}" style="left:${left}%;top:${top}%;transform:translate(-50%,-50%)">${avatar(player)}<div class="seat-info"><strong>${escapeHtml(player.username)}${player.id === app.user.id ? " (bạn)" : ""}</strong><small>${player.state === "waiting-next" ? '<span class="waiting-next">Chờ ván sau</span>' : `${currentRoom.gameId === "xi-dach" && currentRoom.status === "playing" ? `${player.score} điểm · ` : ""}${number(player.coins)} xu`}${player.role ? ` · ${escapeHtml(player.role)}` : ""}</small></div>${player.isHost ? `<span class="seat-host">${hostTitle}</span>` : ""}</div>`;
+    }).join("");
+    return `
+      <div class="page-title-row"><button class="back-button" data-back-game="${currentRoom.gameId}" aria-label="Quay lại">‹</button><div><h1>${escapeHtml(currentRoom.name)}</h1><p>${escapeHtml(currentGame?.name || "")} · ${currentRoom.players.length}/${currentRoom.maxPlayers} người</p></div><span class="subtle-badge">${currentRoom.status === "playing" ? "Đang chơi" : currentRoom.status === "finished" ? "Ván kết thúc" : "Đang chờ"}</span></div>
+      <div class="room-layout"><section class="table-stage">${seats}${renderCenter(currentRoom)}</section>
+        <aside class="room-sidebar">
+          <section class="side-card"><h3>Người chơi</h3><p class="card-caption">${currentRoom.players.length} / ${currentRoom.maxPlayers} chỗ ngồi</p><div class="player-list">${currentRoom.players.map((player) => `<div class="player-line">${avatar(player)}<div><strong>${escapeHtml(player.username)}${player.isHost ? ` · ${currentRoom.gameId === "ma-soi" ? "Quản trò" : "Nhà cái"}` : ""}</strong><small>${player.state === "waiting-next" ? "Chờ ván sau" : player.state === "playing" ? "Đang ở bàn" : escapeHtml(player.state)}</small></div><span class="player-coins">${number(player.coins)} xu</span></div>`).join("")}</div>${currentRoom.status === "waiting" ? `<p class="field-hint">Cần ${currentRoom.minPlayers} người để bắt đầu ván.</p>` : ""}</section>
+          <section class="side-card"><h3>Thông tin bàn</h3><div class="player-list"><div class="player-line"><div><strong>Chủ phòng</strong><small>${escapeHtml(currentRoom.hostName)}</small></div></div><div class="player-line"><div><strong>Luật bàn</strong><small>${currentRoom.minPlayers}–${currentRoom.maxPlayers} người</small></div></div><div class="player-line"><div><strong>Ván hiện tại</strong><small>${currentRoom.round || "Chưa bắt đầu"}</small></div></div></div><div class="room-actions">${currentRoom.isHost && currentRoom.status === "finished" ? '<button class="button button-outline button-small" data-room-action="next">Mở ván mới</button>' : ""}<button class="button button-danger button-small" data-leave-room="1">Rời phòng</button></div></section>
+        </aside>
+      </div>`;
+  }
+  async function createRoom(form) {
+    const values = Object.fromEntries(new FormData(form));
+    const result = await api("/api/rooms", { method: "POST", body: JSON.stringify({ ...values, maxPlayers: Number(values.maxPlayers), gameId: form.dataset.createRoom }) });
+    app.roomId = result.room.id;
+    app.page = "room";
+    app.selectedBet = "";
+    await refresh();
+  }
+  async function joinRoom(roomId) {
+    const entry = app.rooms.find((item) => item.id === roomId);
+    const password = entry?.private ? window.prompt("Nhập mật mã phòng") : "";
+    if (entry?.private && password === null) return;
+    const result = await api(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify({ password }) });
+    app.roomId = result.room.id;
+    app.page = "room";
+    app.selectedBet = "";
+    await refresh();
+    if (result.room.players.find((player) => player.id === app.user.id)?.state === "waiting-next") toast("Bạn đã vào phòng, ván sau sẽ bắt đầu cùng mọi người.");
+  }
+  async function roomAction(action, extra = {}) {
+    const result = await api(`/api/rooms/${encodeURIComponent(app.roomId)}/action`, { method: "POST", body: JSON.stringify({ action, ...extra }) });
+    app.rooms = app.rooms.map((entry) => entry.id === result.room.id ? result.room : entry);
+    render();
+  }
+  function showModal(content, wide = false) {
+    $("#modal-root").innerHTML = `<div class="modal-backdrop"><section class="modal ${wide ? "modal-wide" : ""}" role="dialog" aria-modal="true">${content}</section></div>`;
+    $(".modal-backdrop").addEventListener("click", (event) => {
+      if (event.target.classList.contains("modal-backdrop") || event.target.closest("[data-close-modal]")) $("#modal-root").innerHTML = "";
+    });
+  }
+  function openProfile() {
+    showModal(`<div class="modal-header"><div><h2>Hồ sơ của bạn</h2><p>Chỉnh ảnh đại diện của ${escapeHtml(app.user.username)}.</p></div><button class="modal-close" data-close-modal aria-label="Đóng">×</button></div>
+      <form class="profile-form" id="profile-form"><div class="avatar-edit">${avatar(app.user)}<label class="field-label">Ảnh đại diện<input type="file" name="avatar" accept="image/png,image/jpeg,image/webp,image/gif"><span class="field-hint">Tùy chọn · PNG, JPG, WebP hoặc GIF · tối đa 250 KB</span></label></div><button class="button button-outline button-small" type="button" data-clear-avatar="1">Bỏ ảnh</button><button class="button button-primary" type="submit">Lưu hồ sơ</button></form>`);
+    const form = $("#profile-form");
+    let avatarValue = app.user.avatar;
+    form.elements.avatar.addEventListener("change", () => {
+      const file = form.elements.avatar.files[0];
+      if (!file) return;
+      if (file.size > 250 * 1024) { toast("Ảnh đại diện tối đa 250 KB.", "error"); form.elements.avatar.value = ""; return; }
+      const reader = new FileReader();
+      reader.onload = () => { avatarValue = reader.result; };
+      reader.readAsDataURL(file);
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try { const result = await api("/api/profile", { method: "PATCH", body: JSON.stringify({ avatar: avatarValue }) }); app.user = result.user; $("#modal-root").innerHTML = ""; updateHeader(); render(); toast("Đã lưu hồ sơ.", "success"); }
+      catch (error) { toast(error.message, "error"); }
+    });
+    $('[data-clear-avatar="1"]', form).addEventListener("click", () => { avatarValue = ""; form.elements.avatar.value = ""; });
+  }
+  async function openAdmin() {
+    try {
+      const result = await api("/api/admin/users");
+      showModal(`<div class="modal-header"><div><h2>Quản lý tài khoản</h2><p>Điều chỉnh số dư xu, tên tài khoản hoặc xoá tài khoản.</p></div><button class="modal-close" data-close-modal aria-label="Đóng">×</button></div>      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Tài khoản</th><th>Số dư xu</th><th>Cộng / trừ</th><th></th></tr></thead><tbody>${result.users.map((user) => `<tr data-admin-user="${user.id}"><td><input data-username value="${escapeHtml(user.username)}" aria-label="Tên tài khoản"><input data-password type="password" placeholder="Mật khẩu mới" aria-label="Mật khẩu mới">${user.role === "admin" ? "<br>Quản trị" : ""}<br><small>${escapeHtml(user.id.slice(0, 8))}</small></td><td><input data-coins type="number" min="0" step="1" value="${user.coins}" aria-label="Số xu"></td><td><input data-adjust type="number" step="1" placeholder="+/-" aria-label="Số xu cộng hoặc trừ"></td><td><div class="admin-actions"><button class="button button-outline button-small" data-save-user>Lưu</button>${user.id !== app.user.id ? '<button class="button button-danger button-small" data-delete-user>Xoá</button>' : ""}</div></td></tr>`).join("")}</tbody></table></div>`, true);
+      $("#modal-root").addEventListener("click", async (event) => {
+        const row = event.target.closest("[data-admin-user]");
+        if (!row) return;
+        try {
+          if (event.target.closest("[data-save-user]")) {
+            const current = Number(row.querySelector("[data-coins]").value);
+            const deltaField = row.querySelector("[data-adjust]");
+            const delta = deltaField.value === "" ? 0 : Number(deltaField.value);
+            const coins = deltaField.value === "" ? current : current + delta;
+            if (!Number.isSafeInteger(coins) || coins < 0) throw new Error("Số dư sau điều chỉnh không thể âm.");
+            const password = row.querySelector("[data-password]").value;
+            const result = await api(`/api/admin/users/${row.dataset.adminUser}`, { method: "PATCH", body: JSON.stringify({ coins, username: row.querySelector("[data-username]").value, ...(password ? { password } : {}) }) });
+            row.querySelector("[data-coins]").value = result.user.coins;
+            row.querySelector("[data-username]").value = result.user.username;
+            row.querySelector("[data-password]").value = "";
+            deltaField.value = "";
+            if (result.user.id === app.user.id) { app.user = result.user; updateHeader(); }
+            toast("Đã cập nhật tài khoản.", "success");
+          }
+          if (event.target.closest("[data-delete-user]") && window.confirm("Bạn chắc chắn muốn xoá tài khoản này?")) {
+            await api(`/api/admin/users/${row.dataset.adminUser}`, { method: "DELETE" });
+            row.remove();
+            toast("Đã xoá tài khoản.", "success");
+          }
+        } catch (error) { toast(error.message, "error"); }
+      });
+    } catch (error) { toast(error.message, "error"); }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    try {
+      if (target.dataset.authTab) {
+        app.authMode = target.dataset.authTab;
+        document.querySelectorAll(".auth-tab").forEach((tab) => {
+          const active = tab.dataset.authTab === app.authMode;
+          tab.classList.toggle("active", active);
+          tab.setAttribute("aria-selected", String(active));
+        });
+        const confirm = $(".confirm-field");
+        confirm.classList.toggle("hidden", app.authMode !== "register");
+        confirm.querySelector("input").required = app.authMode === "register";
+        $("#auth-form").elements.password.autocomplete = app.authMode === "register" ? "new-password" : "current-password";
+        $("#auth-submit").innerHTML = app.authMode === "register" ? "Tạo tài khoản <span>→</span>" : "Vào sảnh <span>→</span>";
+        $("#auth-error").textContent = "";
+      } else if (target.dataset.nav === "lobby") {
+        app.page = "lobby"; app.roomId = null; render();
+      } else if (target.dataset.openGame) {
+        app.gameId = target.dataset.openGame; app.page = "game"; render();
+      } else if (target.dataset.joinRoom) await joinRoom(target.dataset.joinRoom);
+      else if (target.dataset.backGame) { app.gameId = target.dataset.backGame; app.page = "game"; app.roomId = null; render(); }
+      else if (target.dataset.roomAction) await roomAction(target.dataset.roomAction);
+      else if (target.dataset.playCard) await roomAction("play-card", { card: target.dataset.playCard });
+      else if (target.dataset.bet) { app.selectedBet = target.dataset.bet; await roomAction("bet", { choice: app.selectedBet }); }
+      else if (target.dataset.vote) await roomAction("vote", { target: target.dataset.vote });
+      else if (target.dataset.leaveRoom) {
+        await api(`/api/rooms/${encodeURIComponent(app.roomId)}/leave`, { method: "POST" });
+        app.page = "game"; app.roomId = null; await refresh();
+      } else if (target.id === "profile-open" || target.dataset.openProfile) openProfile();
+      else if (target.id === "admin-open" || target.dataset.openAdmin) await openAdmin();
+      else if (target.id === "logout-button") {
+        await api("/api/logout", { method: "POST" });
+        window.clearInterval(app.refreshTimer);
+        app.user = null; app.page = "lobby";
+        $("#main-screen").classList.add("hidden"); $("#auth-screen").classList.remove("hidden");
+      }
+    } catch (error) { toast(error.message, "error"); }
+  });
+  document.addEventListener("submit", async (event) => {
+    if (event.target.id === "auth-form") {
+      event.preventDefault();
+      const form = event.target;
+      const body = Object.fromEntries(new FormData(form));
+      const path = app.authMode === "register" ? "/api/register" : "/api/login";
+      try {
+        const result = await api(path, { method: "POST", body: JSON.stringify(body) });
+        app.user = result.user;
+        $("#auth-error").textContent = "";
+        $("#auth-screen").classList.add("hidden"); $("#main-screen").classList.remove("hidden");
+        if (!app.games.length) app.games = (await api("/api/games")).games;
+        await refresh();
+        window.clearInterval(app.refreshTimer);
+        app.refreshTimer = window.setInterval(poll, 2200);
+      } catch (error) { $("#auth-error").textContent = error.message; }
+    }
+    if (event.target.matches("[data-create-room]")) {
+      event.preventDefault();
+      try { await createRoom(event.target); } catch (error) { toast(error.message, "error"); }
+    }
+  });
+  initialize().catch((error) => {
+    $("#auth-error").textContent = error.message;
+    if (!navigator.onLine) $("#auth-error").textContent = "Không thể kết nối máy chủ. Vui lòng tải lại trang khi máy chủ sẵn sàng.";
+  });
+})();
